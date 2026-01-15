@@ -16,8 +16,38 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from django.shortcuts import redirect
+from django.http import JsonResponse
+
+def api_root(request):
+    """Simple API root view that redirects to /api/"""
+    return redirect('/api/')
+
+def api_info(request):
+    """API information page"""
+    return JsonResponse({
+        'message': 'MiniCRM API',
+        'version': '1.0',
+        'endpoints': {
+            'activities': '/api/activities/',
+            'contacts': '/api/contacts/',
+            'companies': '/api/companies/',
+            'deals': '/api/deals/',
+            'tasks': '/api/tasks/',
+            'auth': {
+                'login': '/api/auth/login/',
+                'logout': '/api/auth/logout/',
+            },
+            'dashboard': '/api/dashboard/stats/',
+        },
+        'admin': '/admin/',
+        'frontend': 'http://localhost:5173/',
+        'documentation': 'Visit /api/ for browsable API',
+    })
+
 
 urlpatterns = [
+    path('', api_root, name='root'),
     path('admin/', admin.site.urls),
     path('api/', include('tasks.urls')),
 ]

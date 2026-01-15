@@ -1,5 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.utils import timezone
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 
 
 class Company(models.Model):
@@ -104,3 +107,122 @@ class Task(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Activity(models.Model):
+    """
+    Activity Model - Tracks all customer interactions in the CRM.
+    
+    This model serves as the central hub for tracking all contact activities:
+    - Phone calls, emails, meetings, notes
+    - Task and deal lifecycle events
+    - Follow-up reminders and tracking
+    
+    Key Features:
+    1. Flexible activity types with extensible design
+    2. Follow-up tracking with overdue detection
+    3. Relationship linking to contacts, deals, and tasks
+    4. Generic foreign key for future extensibility
+    5. User-based permissions and ownership
+    
+    Tracks all activities/interactions with contacts
+    """
+    ACTIVITY_TYPES = [
+        ('call', 'Phone Call'),
+        ('email', 'Email'),
+        ('meeting', 'Meeting'),
+        ('note', 'Internal Note'),
+        ('task_created', 'Task Created'),
+        ('task_completed', 'Task Completed'),
+        ('deal_created', 'Deal Created'),
+        ('deal_updated', 'Deal Updated'),
+        ('other', 'Other'),
+    ]
+    
+    contact = models.ForeignKey(
+        Contact, 
+        on_delete=models.CASCADE, 
+        related_name='activities'
+    )
+    activity_type = models.CharField(
+        max_length=20, 
+        choices=ACTIVITY_TYPES,
+        default='other'
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    
+    # Optional foreign keys to related objects
+    related_deal = models.ForeignKey(
+        Deal, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='activities'
+    )
+    related_task = models.ForeignKey(
+        Task, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='activities'
+    )
+    
+    activity_date = models.DateTimeField(default=timezone.now)
+    duration_minutes = models.IntegerField(null=True, blank=True)
+    
+    # For emails/calls
+    direction = models.CharField(
+        max_length=10, 
+        choices=[('incoming', 'Incoming'), ('outgoing', 'Outgoing')],
+        blank=True
+    )
+    
+    # Follow-up tracking
+    requires_followup = models.BooleanField(default=False)
+    followup_date = models.DateField(null=True, blank=True)
+    followup_notes = models.TextField(blank=True)
+    
+    # Generic foreign key for other related objects
+    content_type = models.ForeignKey(
+        ContentType, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True
+    )
+    object_id = models.PositiveIntegerField(null=True, blank=True)
+    content_object = GenericForeignKey('content_type', 'object_id')
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        related_name='created_activities'
+    )
+    
+    class Meta:
+        ordering = ['-activity_date', '-created_at']
+        verbose_name_plural = 'Activities'
+        indexes = [
+            models.Index(fields=['contact', 'activity_date']),
+            models.Index(fields=['activity_type']),
+            models.Index(fields=['requires_followup', 'followup_date']),
+        ]
+    
+    def __str__(self):
+        return f"{self.get_activity_type_display()}: {self.title} - {self.contact.full_name}"
+    
+    @property
+    def is_overdue_followup(self):
+        """Check if follow-up is overdue"""
+        if self.requires_followup and self.followup_date:
+            return self.followup_date < timezone.now().date()
+        return False
+    
+    def save(self, *args, **kwargs):
+        # Auto-set activity date to now if not specified
+        if not self.activity_date:
+            self.activity_date = timezone.now()
+        super().save(*args, **kwargs)
